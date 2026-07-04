@@ -1,0 +1,192 @@
+import React, { useRef, useState, useEffect } from "react";
+import { Canvas, useFrame } from "@react-three/fiber";
+import { Center } from "@react-three/drei";
+import * as THREE from "three";
+
+interface DurianItem {
+  id: number;
+  position: [number, number, number];
+  velocity: number;
+  rotation: [number, number, number];
+}
+
+// 1. Individual 3D Durian Fruit Asset Component
+const DurianFruit: React.FC<{ position: [number, number, number]; velocity: number }> = ({ 
+  position, 
+  velocity 
+}) => {
+  const meshRef = useRef<THREE.Mesh>(null);
+  const [currentPos, setCurrentPos] = useState<[number, number, number]>(position);
+  const currentVel = useRef(velocity);
+  const rotSpeed = useRef<[number, number, number]>([
+    Math.random() * 2, 
+    Math.random() * 2, 
+    Math.random() * 2
+  ]);
+
+  useFrame((state, delta) => {
+    if (!meshRef.current) return;
+
+    // Apply simple gravity simulation down to the crate floor (y = -0.6)
+    if (currentPos[1] > -0.6) {
+      currentVel.current -= 9.8 * delta; // Gravity acceleration
+      const nextY = currentPos[1] + currentVel.current * delta;
+      
+      if (nextY <= -0.6) {
+        // Bounce impact effect on hitting bottom of the wooden crate
+        setCurrentPos([currentPos[0], -0.6, currentPos[2]]);
+        currentVel.current = -currentVel.current * 0.35; // Bounciness factor
+      } else {
+        setCurrentPos([currentPos[0], nextY, currentPos[2]]);
+      }
+    }
+
+    // Spin the fruit as it falls
+    meshRef.current.rotation.x += rotSpeed.current[0] * delta;
+    meshRef.current.rotation.y += rotSpeed.current[1] * delta;
+  });
+
+  return (
+    <mesh ref={meshRef} position={currentPos}>
+      {/* Create a spiky procedural durian shape using an Icosahedron */}
+      <icosahedronGeometry args={[0.25, 1]} /> 
+      <meshStandardMaterial 
+        color="#a18200" // Golden Musang King exterior tone
+        roughness={0.9}
+        metalness={0.1}
+        bumpScale={0.2}
+        wireframe={false}
+      />
+    </mesh>
+  );
+};
+
+// 2. The 3D Wooden Harvest Crate Group
+const HarvestCrate: React.FC = () => {
+  return (
+    <group position={[0, -0.9, 0]}>
+      {/* Base Crate Floor */}
+      <mesh position={[0, 0, 0]}>
+        <boxGeometry args={[1.6, 0.1, 1.2]} />
+        <meshStandardMaterial color="#5c4033" roughness={0.8} />
+      </mesh>
+      {/* Back Wall */}
+      <mesh position={[0, 0.4, -0.55]}>
+        <boxGeometry args={[1.6, 0.8, 0.1]} />
+        <meshStandardMaterial color="#4a3329" roughness={0.8} />
+      </mesh>
+      {/* Front Wall (Slightly shorter so player can look inside) */}
+      <mesh position={[0, 0.2, 0.55]}>
+        <boxGeometry args={[1.6, 0.4, 0.1]} />
+        <meshStandardMaterial color="#4a3329" roughness={0.8} />
+      </mesh>
+      {/* Left Wall */}
+      <mesh position={[-0.8, 0.4, 0]}>
+        <boxGeometry args={[0.1, 0.8, 1.2]} />
+        <meshStandardMaterial color="#3d2a21" roughness={0.8} />
+      </mesh>
+      {/* Right Wall */}
+      <mesh position={[0.8, 0.4, 0]}>
+        <boxGeometry args={[0.1, 0.8, 1.2]} />
+        <meshStandardMaterial color="#3d2a21" roughness={0.8} />
+      </mesh>
+    </group>
+  );
+};
+
+// 3. Main Exported Canvas Wrapper
+interface DurianSandbox3DProps {
+  triggerDropCount: number;
+}
+
+export const DurianSandbox3D: React.FC<DurianSandbox3DProps> = ({ triggerDropCount }) => {
+  const [durians, setDurians] = useState<DurianItem[]>([]);
+  const lastCount = useRef(triggerDropCount);
+
+  // Monitor when the score changes in the parent component to spawn a new 3D durian
+  useEffect(() => {
+    if (triggerDropCount > lastCount.current) {
+      const newDurian: DurianItem = {
+        id: Date.now(),
+        // Randomly offset drop positions within the bounds of the crate opening
+        position: [
+          (Math.random() - 0.5) * 1.0, 
+          2.0, // Start height above view camera boundary
+          (Math.random() - 0.5) * 0.6
+        ],
+        velocity: 0,
+        rotation: [Math.random() * Math.PI, Math.random() * Math.PI, 0]
+      };
+      
+      // Limit array storage size to maximum 25 items for smooth mobile GPU processing limits
+      setDurians(prev => [...prev.slice(-24), newDurian]);
+    }
+    lastCount.current = triggerDropCount;
+  }, [triggerDropCount]);
+
+  return (
+    <div className="w-full h-48 bg-zinc-900/60 rounded-xl overflow-hidden border border-white/5 relative shadow-inner">
+      <Canvas camera={{ position: [0, 1.2, 2.5], fov: 45 }}>
+        {/* Cinematic Studio Lighting Set */}
+        <ambientLight intensity={0.7} />
+        <directionalLight position={[5, 8, 5]} intensity={1.5} castShadow />
+        <pointLight position={[-4, 3, -2]} intensity={0.5} color="#e0a96d" />
+
+        <Center>
+          <group rotation={[0.1, -0.4, 0]}> {/* Angle the view slightly to capture depth */}
+            <HarvestCrate />
+            {durians.map(durian => (
+              <DurianFruit 
+                key={durian.id} 
+                position={durian.position} 
+                velocity={durian.velocity} 
+              />
+            ))}
+          </group>
+        </Center>
+      </Canvas>
+      
+      {durians.length === 0 && (
+        <div className="absolute inset-0 flex items-center justify-center text-zinc-500 font-mono text-[10px] uppercase tracking-widest pointer-events-none">
+          Crate is Empty. Tap below to harvest!
+        </div>
+      )}
+    </div>
+  );
+};
+2. Upgrading your Modal to use the 3D Sandbox
+Now swap out the progress bar placeholder inside your original AdPlayerModal setup with this newly constructed 3D viewport canvas.
+
+Find the following block inside your modal code:
+
+TypeScript
+{/* Tap-to-Play Interactive Sandbox Area (Highly engaging, improves Session Retention!) */}
+<div className="bg-black/70 border border-white/10 rounded-xl p-4 my-2 flex flex-col items-center justify-center text-center space-y-3 relative overflow-hidden">
+  ...
+</div>
+And replace it with the new layout integrating the <DurianSandbox3D/>:
+
+TypeScript
+{/* Modernized 3D Tap-to-Play Interactive Sandbox Container */}
+<div className="bg-black/40 border border-white/10 rounded-2xl p-3 my-1 flex flex-col space-y-3 relative">
+  
+  {/* Injecting the Three.js canvas layer */}
+  <DurianSandbox3D triggerDropCount={interactiveScore} />
+
+  <div className="flex justify-between items-center text-[10px] font-mono font-bold text-zinc-400 px-1">
+    <span>{language === 'en' ? "HARVEST SCORE" : "3D 实时采收分"}</span>
+    <span className="text-yellow-400 text-xs font-black">+{interactiveScore} CRATES</span>
+  </div>
+
+  <button
+    id="playable-ad-tap-btn"
+    onClick={() => {
+      if (secondsRemaining <= 0) return;
+      setInteractiveScore(prev => prev + 1);
+    }}
+    disabled={secondsRemaining <= 0}
+    className="w-full py-3 bg-gradient-to-r from-yellow-400 to-amber-400 active:scale-[0.98] transform text-black font-black text-xs uppercase rounded-xl shadow-lg transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+  >
+    {language === 'en' ? "🚀 TAP TO DROP MUSANG KING DURIAN!" : "🚀 极速猛击，极品猫山王破空掉落！"}
+  </button>
+</div>
